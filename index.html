@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>恐怖之森：文字冒險</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js for 3D graphics -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js for audio -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;700&display=swap');
+        
+        /* Custom styles for the horror atmosphere (自定義恐怖氣氛的樣式) */
+        body {
+            font-family: 'Noto Serif TC', serif;
+            background-color: #0d0a0d;
+            color: #d1d5db;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 1rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* 3D Canvas Background */
+        #three-canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -2; /* Ensure it's behind everything */
+            transition: opacity 2s ease-in-out;
+            opacity: 0.8;
+        }
+
+        .game-container {
+            max-width: 768px;
+            width: 100%;
+            /* Make game container slightly transparent to see the 3D background */
+            background-color: rgba(18, 15, 18, 0.95); 
+            box-shadow: 0 0 40px rgba(255, 0, 0, 0.1); 
+            border: 1px solid rgba(255, 0, 0, 0.3);
+            min-height: 500px;
+            z-index: 10;
+        }
+
+        /* Screen Shake Effect for Jump Scare */
+        .shake-container {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+            transform: translate3d(0, 0, 0);
+            backface-visibility: hidden;
+            perspective: 1000px;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        .choice-btn {
+            background-color: #3e0a0a;
+            color: #fca5a5;
+            transition: all 0.2s;
+            border: 1px solid #7f1d1d;
+            box-shadow: 0 2px 5px rgba(255, 0, 0, 0.5);
+        }
+
+        .choice-btn:hover {
+            background-color: #550d0d;
+            box-shadow: 0 4px 10px rgba(255, 0, 0, 0.7);
+            transform: translateY(-1px);
+        }
+
+        .end-state-bad {
+            color: #f87171;
+            border-bottom: 2px solid #b91c1c;
+        }
+
+        .end-state-good {
+            color: #34d399;
+            border-bottom: 2px solid #065f46;
+        }
+        
+        .start-overlay {
+            background-color: rgba(0, 0, 0, 0.95);
+            animation: pulse-red 2s infinite alternate;
+        }
+
+        @keyframes pulse-red {
+            from { box-shadow: 0 0 10px rgba(255, 0, 0, 0.4); }
+            to { box-shadow: 0 0 30px rgba(255, 0, 0, 0.8); }
+        }
+
+    </style>
+</head>
+<body class="selection:bg-red-900 selection:text-white">
+
+    <!-- 3D Scene Container (三維場景容器) -->
+    <div id="three-canvas-container"></div>
+
+    <!-- Start Overlay for Audio Context (用於音頻上下文的開始覆蓋) -->
+    <div id="start-overlay" class="start-overlay absolute inset-0 flex flex-col justify-center items-center z-50 transition-opacity duration-1000">
+        <h2 class="text-4xl text-red-700 mb-6 font-bold tracking-widest animate-pulse">
+            恐怖之森
+        </h2>
+        <button onclick="startExperience()" class="choice-btn py-4 px-8 rounded-lg text-xl font-bold">
+            開始遊戲 (點擊啟動音效與 3D 場景)
+        </button>
+        <p class="text-xs text-gray-500 mt-4">(建議戴上耳機以獲得最佳體驗)</p>
+    </div>
+
+    <div id="game-container" class="game-container p-6 md:p-10 rounded-xl shadow-2xl opacity-0 transition-opacity duration-1000">
+        <h1 class="text-3xl md:text-5xl text-red-700 font-bold mb-6 text-center tracking-wider">
+            恐怖之森
+        </h1>
+        <p class="text-sm text-gray-500 mb-8 text-center border-b border-red-900 pb-2">
+            一個選擇主導的短篇驚悚體驗...
+        </p>
+
+        <!-- Story Display Area (故事顯示區) -->
+        <div id="story-text" class="text-lg md:text-xl leading-relaxed mb-10 min-h-[150px] transition-opacity duration-700">
+            <!-- Story content will be injected here (故事內容將在此處注入) -->
+        </div>
+
+        <!-- Choices Area (選項區) -->
+        <div id="choices-container" class="flex flex-col space-y-4">
+            <!-- Buttons will be injected here (按鈕將在此處注入) -->
+        </div>
+
+        <!-- Restart Button (Hidden initially) (重新開始按鈕，初始隱藏) -->
+        <button id="restart-btn" class="hidden w-full mt-6 py-3 rounded-lg text-center font-bold text-lg choice-btn transition-all" onclick="startGame()">
+            重新開始
+        </button>
+
+        <!-- Player State Indicator (玩家狀態指示器) -->
+        <p id="player-status" class="text-sm text-gray-600 mt-4 text-right transition-opacity duration-500 opacity-0">
+            <!-- Inventory status will be displayed here (庫存狀態將在此處顯示) -->
+        </p>
+    </div>
+
+    <script>
+        // --- Game State Variables ---
+        let playerState = { 
+            hasKey: false, 
+            pathHistory: [], 
+        };
+
+        let currentSceneKey = 'START';
+        const storyTextElement = document.getElementById('story-text');
+        const choicesContainer = document.getElementById('choices-container');
+        const restartBtn = document.getElementById('restart-btn');
+        const playerStatusElement = document.getElementById('player-status');
+        const gameContainer = document.getElementById('game-container');
+        
+        let ambientSynth = null;
+        let ambientNoise = null;
+        let jumpSynth = null;
+        let isTyping = false;
+
+        // --- Three.js Variables ---
+        let scene, camera, renderer, spotLight;
+        let targetPosition = new THREE.Vector3();
+        let currentPosition = new THREE.Vector3();
+        let isTransitioning = false;
+
+        // Map Coordinates (Now used for 3D Camera Position) (地圖座標現用於 3D 鏡頭位置)
+        // Scaled up for better visualization in 3D space
+        const mapNodes = {
+            'START': { x: 0, z: 0, label: "起點" },
+            'PATH_DEEP': { x: 50, z: -50, label: "深處路口" },
+            'PATH_WALK': { x: 100, z: -50, label: "步行中" },
+            'INVESTIGATE_WHISPER': { x: 150, z: -100, label: "低語 (迷失)" },
+            'RUN_BACK': { x: 150, z: 0, label: "逃跑 (安全)" },
+            'PATH_CREEK': { x: -50, z: -50, label: "溪流路口" },
+            'GET_KEY': { x: -100, z: -100, label: "鑰匙" },
+            'CREEK_EXIT': { x: -50, z: -100, label: "樹叢間" },
+            'CABIN_FOUND': { x: 0, z: -150, label: "小屋" },
+            'CHECK_KEY': { x: 50, z: -150, label: "木門" },
+            'TRUE_EXIT': { x: 100, z: -200, label: "出口 (安全)" },
+            'FOLLOW_MAP_BAD_END': { x: 50, z: -200, label: "陷阱 (危險)" },
+            'HIDE_AND_OBSERVE': { x: -100, z: -150, label: "躲藏 (僵局)" }
+        };
+
+        // --- Game State Definitions (Nodes) (遊戲狀態定義（節點）) ---
+        const gameStates = {
+            'START': {
+                text: "夜深了。你被困在傳說中的「恐怖之森」邊緣。濃厚的霧氣如同有生命的觸手，將光線吞噬。你的手電筒光束只穿透了眼前幾步。你看到一條分岔路。",
+                choices: [
+                    { text: "深入左邊，通往森林更深處的路 (風險較高)", next: 'PATH_DEEP' },
+                    { text: "沿著右邊，似乎能聽到流水聲的方向 (尋找資源)", next: 'PATH_CREEK' }
+                ]
+            },
+            'PATH_DEEP': {
+                text: "左邊的路很快變得泥濘，樹木也變得扭曲而巨大。空氣異常寒冷，你聽到遙遠處傳來若有似無的低語。你深吸一口氣，決定繼續深入...",
+                choices: [
+                    { text: "繼續深入森林 (感覺需要走很遠)", next: 'PATH_WALK' }
+                ]
+            },
+            'PATH_WALK': { 
+                text: "你決定繼續前行，走了許久。腳下的泥濘發出黏膩的聲響，每一步都沉重無比。你感覺時間仿佛停滯了，只有心跳聲在耳邊迴響。此時，那低語聲再次響起，比之前更近、更清晰，像是在你身後輕輕呼喚...",
+                choices: [
+                    { text: "鼓起勇氣，朝聲音傳來的方向查看", next: 'INVESTIGATE_WHISPER' },
+                    { text: "恐懼戰勝理智，轉身立刻逃跑", next: 'RUN_BACK' }
+                ]
+            },
+            'PATH_CREEK': {
+                text: "右邊的路相對平坦。你找到了那條小溪，但溪水並非清澈，而是如墨汁般漆黑，反射著微弱的月光。你在岸邊看到一個閃閃發光的物體。",
+                choices: [
+                    { text: "小心翼翼地靠近，將閃光的物體撿起來 (生鏽的鑰匙)", next: 'GET_KEY' },
+                    { text: "不安感湧上心頭，忽略它繼續尋找出路", next: 'CREEK_EXIT' }
+                ]
+            },
+            'GET_KEY': {
+                text: "你撿起了那枚生鏽的舊鑰匙。當你握住它時，冰冷的溪水下突然發出了巨大的攪動聲！一個巨大的、濕漉漉的黑影從水中緩緩升起，它沒有眼睛，卻彷彿在凝視著你。你緊握鑰匙，迅速逃離岸邊。",
+                choices: [
+                    { 
+                        text: "迅速離開小溪，回到主路", 
+                        next: 'CREEK_EXIT', 
+                        action: () => {
+                            playerState.hasKey = true;
+                            playJumpScare();
+                        }
+                    }
+                ]
+            },
+            'CREEK_EXIT': {
+                text: "你繞開了黑水溪。你轉向主路，正打算繼續前進時，前方樹叢間突然亮起了一盞微弱、忽明忽滅的油燈。",
+                choices: [
+                    { text: "跟隨油燈，它可能是某個小屋的指示", next: 'CABIN_FOUND' },
+                    { text: "躲藏起來，觀察這詭異的光源", next: 'HIDE_AND_OBSERVE' }
+                ]
+            },
+            'CABIN_FOUND': {
+                text: "你跟隨油燈來到一座廢棄的木屋。油燈熄滅了。壁爐裡燃著微弱的火光，讓你感到一絲溫暖。你在地上找到了一張舊地圖，標記著一條清晰的出路，但地圖旁邊有一扇上鎖的木板門。",
+                choices: [
+                    { text: "仔細檢查上鎖的木板門", next: 'CHECK_KEY' },
+                    { text: "直接按照地圖上的路線，離開木屋", next: 'FOLLOW_MAP_BAD_END' }
+                ]
+            },
+            'CHECK_KEY': {
+                text: (pState) => pState.hasKey 
+                    ? "你拿出那枚生鏽的鑰匙。它完美地匹配了木板門上的鎖孔。隨著「喀嚓」一聲，你打開了門，發現一條通往地面的密道！"
+                    : "你用力推了推木板門，它紋絲不動。鎖孔鏽蝕且複雜，你手邊沒有任何工具或鑰匙可以打開它。",
+                choices: (pState) => pState.hasKey 
+                    ? [{ text: "沿著密道逃脫 (最佳選擇)", next: 'TRUE_EXIT' }]
+                    : [{ text: "放棄木板門，按照地圖路線離開", next: 'FOLLOW_MAP_BAD_END' }]
+            },
+            'TRUE_EXIT': {
+                text: "密道狹窄，但你最終爬出了一條隱蔽的隧道口，發現自己站在森林邊界外一條安靜的高速公路上。你逃脫了，並且找到了一個連地圖上都未標記的秘密出口。你成功地避開了森林的陷阱！",
+                isEnd: true,
+                ending: "Good",
+                endingTitle: "完美結局：秘密出口"
+            },
+            'FOLLOW_MAP_BAD_END': {
+                text: "你決定相信地圖，但當你踏上地圖標記的路線時，你突然意識到這條路徑的終點... 正是森林深處的懸崖邊緣。木屋主人留下的地圖是個惡毒的陷阱。濃霧再度包圍了你，你聽到深淵下傳來難以形容的喘息聲。",
+                isEnd: true,
+                ending: "Bad",
+                endingTitle: "結局：地圖的陷阱"
+            },
+            'INVESTIGATE_WHISPER': {
+                text: "你一步步走近，低語聲變得清晰——那不是人聲，而是風在樹洞中發出的悲鳴。當你回頭時，濃霧已徹底封死了來時的路。你被困住了，黑暗中傳來悉悉索索的聲音...",
+                isEnd: true,
+                ending: "Bad",
+                endingTitle: "結局：迷失的獵物"
+            },
+            'RUN_BACK': {
+                text: "你用盡全身的力氣，不顧一切地向後奔跑。你跑過了分岔路，穿過了稀疏的灌木叢，直到你看到遠方都市微弱的燈光。你成功逃脫了，但森林的陰影將永遠留在你的夢魘中。",
+                isEnd: true,
+                ending: "Good",
+                endingTitle: "結局：倖存者"
+            },
+            'HIDE_AND_OBSERVE': {
+                text: "你躲在了一棵巨大的樹後。那盞油燈緩緩移動，並停在了你的藏身處前。你屏住呼吸，聽到了腳步聲... 那腳步聲在你身旁繞了一圈，然後慢慢地走遠。你逃過一劫，但你不敢再動了，直到天亮，你才顫抖著離開，但你永遠不知道那是什麼。",
+                isEnd: true,
+                ending: "Bad",
+                endingTitle: "結局：恐懼的僵局"
+            }
+        };
+
+        // --- Tone.js Audio Functions ---
+        function initAudio() {
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+
+                ambientNoise = new Tone.Noise('brown').toDestination();
+                ambientNoise.volume.value = -30;
+                ambientNoise.start();
+
+                ambientSynth = new Tone.Synth({
+                    oscillator: { type: "sine" },
+                    envelope: {
+                        attack: 1,
+                        decay: 0.5,
+                        sustain: 0.5,
+                        release: 1
+                    }
+                }).toDestination();
+                
+                ambientSynth.volume.value = -25;
+
+                new Tone.Loop(time => {
+                    ambientSynth.triggerAttackRelease('C1', '2n', time);
+                }, '2n').start(0);
+
+                Tone.Transport.start();
+            } catch (error) {
+                console.error("Audio initialization failed:", error);
+            }
+        }
+
+        function playJumpScare() {
+            if (!jumpSynth) {
+                jumpSynth = new Tone.NoiseSynth({
+                    noise: { type: "white" },
+                    envelope: {
+                        attack: 0.005,
+                        decay: 0.1,
+                        sustain: 0,
+                        release: 0.05
+                    }
+                }).toDestination();
+                jumpSynth.volume.value = -10;
+            }
+
+            gameContainer.classList.add('shake-container');
+            jumpSynth.triggerAttackRelease("4n");
+
+            setTimeout(() => {
+                gameContainer.classList.remove('shake-container');
+            }, 500); 
+        }
+
+        // --- Text Display Functions ---
+        function typeText(element, text, callback) {
+            isTyping = true;
+            element.innerHTML = '';
+            let i = 0;
+            const speed = 25;
+
+            function type() {
+                if (i < text.length) {
+                    element.innerHTML += text.charAt(i);
+                    i++;
+                    // Play a subtle clicking noise for typing (optional, often annoying)
+                    // if (i % 3 === 0) new Tone.FMSynth().triggerAttackRelease('C4', '64n'); 
+                    setTimeout(type, speed);
+                } else {
+                    isTyping = false;
+                    if (callback) callback();
+                }
+            }
+            type();
+        }
+
+        // --- Three.js 3D Functions ---
+        
+        /**
+         * Initializes the 3D scene (Forest Atmosphere).
+         */
+        function initThreeJS() {
+            // 1. Scene setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000000); // Black background
+            scene.fog = new THREE.Fog(0x000000, 50, 200); // Dark fog
+
+            // 2. Camera setup
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 10, 0); // Start slightly above the ground
+            currentPosition.copy(camera.position);
+
+            // 3. Renderer setup
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.getElementById('three-canvas-container').appendChild(renderer.domElement);
+
+            // 4. Lighting (Minimal and Spooky)
+            const ambient = new THREE.AmbientLight(0x404040, 0.2); // Very dim ambient light
+            scene.add(ambient);
+
+            // Player's Flashlight/Ominous Light (Reddish)
+            spotLight = new THREE.SpotLight(0x7f1d1d, 10, 100, Math.PI * 0.1, 0.5, 2);
+            spotLight.position.set(0, 15, 0);
+            spotLight.target.position.set(0, 0, -20);
+            scene.add(spotLight);
+            scene.add(spotLight.target);
+            
+            // 5. Ground Plane (Forest Floor)
+            const groundGeometry = new THREE.PlaneGeometry(300, 300);
+            const groundMaterial = new THREE.MeshPhongMaterial({ color: 0x0a0a0a, side: THREE.DoubleSide });
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.position.y = 0;
+            scene.add(ground);
+
+            // 6. Trees (Abstract Cylinders)
+            const treeMaterial = new THREE.MeshPhongMaterial({ color: 0x111111 });
+            const treeGeometry = new THREE.CylinderGeometry(1, 1, 30, 8); // Tall and thin
+
+            for (let i = 0; i < 150; i++) {
+                const tree = new THREE.Mesh(treeGeometry, treeMaterial);
+                // Random position within the map bounds (from -150 to 150)
+                tree.position.x = (Math.random() - 0.5) * 300;
+                tree.position.z = (Math.random() - 0.5) * 300;
+                tree.position.y = 15; // Half of height
+                scene.add(tree);
+            }
+            
+            // 7. Initial position setup
+            const initialNode = mapNodes['START'];
+            targetPosition.set(initialNode.x, 10, initialNode.z);
+            camera.position.copy(targetPosition);
+            spotLight.position.set(targetPosition.x, 15, targetPosition.z);
+
+
+            // 8. Handle window resizing
+            window.addEventListener('resize', onWindowResize);
+            
+            // 9. Start the animation loop
+            animate();
+        }
+
+        /**
+         * Handles camera and renderer resizing on window resize.
+         */
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        /**
+         * Main Three.js animation loop.
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Smoothly interpolate camera position and light position to the target
+            if (isTransitioning) {
+                currentPosition.lerp(targetPosition, 0.05);
+                camera.position.x = currentPosition.x;
+                camera.position.z = currentPosition.z;
+                
+                spotLight.position.x = currentPosition.x;
+                spotLight.position.z = currentPosition.z;
+
+                // Simple camera tilt for movement effect
+                camera.rotation.z = Math.sin(Date.now() * 0.001) * 0.02;
+
+                if (currentPosition.distanceTo(targetPosition) < 0.1) {
+                    isTransitioning = false;
+                    camera.position.copy(targetPosition);
+                    spotLight.position.set(targetPosition.x, 15, targetPosition.z);
+                }
+            }
+
+            // Simple oscillation for the flashlight beam (subtle movement)
+            spotLight.angle = Math.PI * 0.1 + Math.sin(Date.now() * 0.0005) * 0.01;
+
+            renderer.render(scene, camera);
+        }
+
+        /**
+         * Moves the camera and light to the next map node position.
+         */
+        function updateThreeScene(key) {
+            const node = mapNodes[key];
+            if (node) {
+                // Set the target camera position (fixed Y for height)
+                targetPosition.set(node.x, 10, node.z);
+                
+                // Set the target for the spotLight slightly ahead of the camera
+                spotLight.target.position.set(node.x + 5, 5, node.z - 10);
+                spotLight.target.updateMatrixWorld();
+                
+                isTransitioning = true;
+            }
+        }
+
+
+        // --- Game Flow Functions ---
+        
+        function startExperience() {
+            initAudio();
+            initThreeJS(); // Initialize 3D scene
+            
+            document.getElementById('start-overlay').style.opacity = 0;
+            setTimeout(() => {
+                document.getElementById('start-overlay').classList.add('hidden');
+                document.getElementById('game-container').style.opacity = 1;
+                startGame();
+            }, 1000);
+        }
+
+        function updateStatus() {
+            let statusText = '';
+            if (playerState.hasKey) {
+                statusText += '持有物品: 生鏽的鑰匙 (Rust Key)';
+                playerStatusElement.classList.remove('text-gray-600');
+                playerStatusElement.classList.add('text-yellow-600', 'font-bold');
+            } else {
+                statusText += '持有物品: 無';
+                playerStatusElement.classList.remove('text-yellow-600', 'font-bold');
+                playerStatusElement.classList.add('text-gray-600');
+            }
+            playerStatusElement.textContent = statusText;
+            playerStatusElement.style.opacity = 1;
+        }
+
+        function renderScene(key) {
+            if (isTyping) return;
+            
+            const previousKey = currentSceneKey;
+            currentSceneKey = key; 
+
+            // Update 3D scene camera and light when moving to a new node
+            if (previousKey !== currentSceneKey) {
+                updateThreeScene(key);
+            }
+            
+            // Map history logic for reference (not used for 3D render)
+            if (previousKey !== currentSceneKey) {
+                if (playerState.pathHistory.length === 0) {
+                     playerState.pathHistory.push(previousKey);
+                }
+                if (playerState.pathHistory[playerState.pathHistory.length - 1] !== currentSceneKey) {
+                     playerState.pathHistory.push(currentSceneKey);
+                }
+            } else if (key === 'START' && playerState.pathHistory.length === 0) {
+                playerState.pathHistory.push('START');
+            }
+
+            const scene = gameStates[key];
+
+            updateStatus();
+
+            storyTextElement.style.opacity = 0;
+            choicesContainer.innerHTML = '';
+            restartBtn.classList.add('hidden');
+
+            setTimeout(() => {
+                const sceneText = typeof scene.text === 'function' ? scene.text(playerState) : scene.text;
+
+                typeText(storyTextElement, sceneText, () => {
+                    
+                    if (scene.isEnd) {
+                        const titleClass = scene.ending === 'Good' ? 'end-state-good' : 'end-state-bad';
+                        storyTextElement.innerHTML = `
+                            <h2 class="text-2xl font-bold mb-4 ${titleClass} p-2">${scene.endingTitle}</h2>
+                            <p>${scene.text}</p>
+                        `;
+                        restartBtn.classList.remove('hidden');
+                        playerStatusElement.style.opacity = 0;
+                    } else {
+                        const sceneChoices = typeof scene.choices === 'function' ? scene.choices(playerState) : scene.choices;
+                        
+                        sceneChoices.forEach((choice) => {
+                            const button = document.createElement('button');
+                            button.className = 'choice-btn py-3 px-4 rounded-lg text-left shadow-lg transition-all text-sm md:text-base';
+                            button.textContent = choice.text;
+                            
+                            button.onclick = () => {
+                                if (choice.action) {
+                                    choice.action(); 
+                                }
+                                renderScene(choice.next);
+                            };
+                            choicesContainer.appendChild(button);
+                        });
+                    }
+                    
+                    storyTextElement.style.opacity = 1;
+                });
+            }, 300);
+        }
+
+        function startGame() {
+            // Reset player state
+            playerState = { 
+                hasKey: false, 
+                pathHistory: []
+            }; 
+            currentSceneKey = 'START';
+            
+            // Reset 3D camera to start position
+            if (typeof updateThreeScene !== 'undefined') {
+                updateThreeScene('START');
+            }
+            
+            renderScene('START');
+        }
+    </script>
+</body>
+</html>
